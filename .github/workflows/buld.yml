@@ -79,13 +79,15 @@ jobs:
             -DANDROID_STL=c++_static
 
       - name: Build
-        run: cmake --build build/${{ matrix.abi }} --config Release -- -j
+        run: cmake --build build/${{ matrix.abi }} 
+                   --config Release -- -j
 
       - name: Upload .so artifact
         uses: actions/upload-artifact@v4
         with:
           name: AcceptEULA -${{ matrix.abi }}
-          path: build/${{ matrix.abi }}/**/*.so            -DANDROID_PLATFORM=android-${API_LEVEL} \
+          path: build/${{ matrix.abi }}/**/*.so           
+            -DANDROID_PLATFORM=android-${API_LEVEL} \
             -DCMAKE_BUILD_TYPE=Release \
             -DANDROID_STL=c++_static
 
