@@ -10,11 +10,13 @@ jobs:
   build:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         abi: [armeabi-v7a, arm64-v8a]
     env:
-      ANDROID_NDK_VERSION: '25.2.9519653'   # ajuste se desejar outra versão
-      API_LEVEL: '21'                       # mínimo Android API level
+      ANDROID_NDK_VERSION: '25.2.9519653'
+      API_LEVEL: '21'
+
     steps:
       - uses: actions/checkout@v4
 
@@ -38,9 +40,7 @@ jobs:
           echo "ANDROID_NDK_ROOT=${ANDROID_NDK_ROOT}"
           echo "ANDROID_NDK_HOME=${ANDROID_NDK_HOME}"
           echo "NDK_HOME=${NDK_HOME}"
-          echo "Contents of ${ANDROID_SDK_ROOT}/ndk (if present):"
           ls -la "${ANDROID_SDK_ROOT:-/dev/null}/ndk" || true
-          echo "Contents of ${ANDROID_SDK_ROOT}/cmdline-tools (if present):"
           ls -la "${ANDROID_SDK_ROOT:-/dev/null}/cmdline-tools" || true
 
       - name: Install build dependencies
@@ -50,7 +50,6 @@ jobs:
 
       - name: Configure CMake for Android (${{ matrix.abi }})
         run: |
-          # Detect NDK directory (prefer ANDROID_NDK_ROOT/ANDROID_NDK_HOME, fallback to ANDROID_SDK_ROOT/ndk/<version>)
           if [ -n "${ANDROID_NDK_ROOT:-}" ]; then
             NDK_DIR="${ANDROID_NDK_ROOT}"
           elif [ -n "${ANDROID_NDK_HOME:-}" ]; then
@@ -58,7 +57,7 @@ jobs:
           elif [ -d "${ANDROID_SDK_ROOT}/ndk/${ANDROID_NDK_VERSION}" ]; then
             NDK_DIR="${ANDROID_SDK_ROOT}/ndk/${ANDROID_NDK_VERSION}"
           else
-            echo "ERROR: NDK not found. Checked ANDROID_NDK_ROOT, ANDROID_NDK_HOME and ${ANDROID_SDK_ROOT}/ndk/${ANDROID_NDK_VERSION}"
+            echo "ERROR: NDK not found."
             ls -la "${ANDROID_SDK_ROOT}/ndk" || true
             exit 1
           fi
@@ -79,23 +78,44 @@ jobs:
             -DANDROID_STL=c++_static
 
       - name: Build
-        run: cmake --build build/${{ matrix.abi }} 
-                   --config Release -- -j
+        run: cmake --build build/${{ matrix.abi }} --config Release -- -j$(nproc)
 
-      - name: Upload .so artifact
+      - name: List compiled files (debug)
+        run: |
+          echo "--- artefatos gerados em build/${{ matrix.abi }} ---"
+          find build/${{ matrix.abi }} -type f \( -name '*.so' -o -name '*.a' \) -print
+
+      - name: Upload compiled libraries (${{ matrix.abi }})
         uses: actions/upload-artifact@v4
         with:
-          name: AcceptEULA -${{ matrix.abi }}
-          path: build/${{ matrix.abi }}/**/*.so           
-            -DANDROID_PLATFORM=android-${API_LEVEL} \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DANDROID_STL=c++_static
+          name: AcceptEULA-${{ matrix.abi }}
+          path: |
+            build/${{ matrix.abi }}/**/*.so
+            build/${{ matrix.abi }}/**/*.a
+          if-no-files-found: error
+          retention-days: 30
 
-      - name: Build
-        run: cmake --build build/${{ matrix.abi }} --config Release -- -j
+  # Job extra: junta tudo em um único ZIP para download
+  package:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
 
-      - name: Upload .so artifact
+      - name: Create single ZIP with all ABIs
+        run: |
+          cd artifacts
+          zip -r ../AcceptEULA-all-abis.zip .
+          cd ..
+          ls -la AcceptEULA-all-abis.zip
+
+      - name: Upload combined ZIP
         uses: actions/upload-artifact@v4
         with:
-          name: libAcceptEula-${{ matrix.abi }}
-          path: build/${{ matrix.abi }}/**/*.so
+          name: AcceptEULA-all-abis
+          path: AcceptEULA-all-abis.zip
+          if-no-files-found: error
+          retention-days: 30
